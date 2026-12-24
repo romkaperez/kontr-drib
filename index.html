@@ -81,6 +81,7 @@ h1{font-size:34px;line-height:1.1;margin:0 0 6px;color:var(--ink)}
   <div class="sheet">
     <h1>Контр-Дріб: Міраж</h1>
     <p>Спершу розв'яжи 5 прикладів на мішані числа та неправильні дроби. За кожну правильну відповідь отримаєш гроші на спорядження для дуелі з ботом.</p>
+    <p id="resume" hidden><button class="btn" id="resumeBtn" type="button"></button></p>
     <ol class="pips" id="pips"></ol>
     <form class="task" id="task" autocomplete="off">
       <h2 id="qTitle"></h2>
@@ -252,9 +253,11 @@ const feed = t => { const d = document.createElement('div'); d.textContent = t; 
 let msgT = 0;
 function msg(t, sub = '', sec = 2.5) { $('msg').innerHTML = ''; $('msg').append(t); if (sub) { const s = document.createElement('small'); s.textContent = sub; $('msg').append(s); } msgT = sec; }
 
-function enterGame() {
+function enterGame(old) {
+  $('resume').hidden = true;
   try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) { AC = null; }
   Object.assign(G, { round: 0, sMe: 0, sBot: 0, money: quiz.money, me: fighter(SPAWN[0]), bot: fighter(SPAWN[1]) });
+  if (old) { Object.assign(G, { round: old.round, sMe: old.sMe, sBot: old.sBot, money: old.money, level: old.level }); G.me.gun = old.gun; G.me.armor = old.armor; }
   $('quiz').hidden = true; $('game').hidden = false; $('touch').hidden = !touch.on; $('feed').innerHTML = ''; document.activeElement?.blur(); nextRound();
 }
 function nextRound() {
@@ -265,7 +268,7 @@ function nextRound() {
   G.puffs = []; G.time = ROUND; G.phase = 'buy'; G.paused = false; shop();
 }
 function shop() {
-  release(); $('panel').hidden = false; const m = G.me;
+  release(); $('panel').hidden = false; const m = G.me; save(G.round - 1, m.gun, m.armor);
   const item = (id, n, p, own) => `<button data-buy="${id}" ${own || G.money < p ? 'disabled' : ''}><b>${n}</b><span>${own ? 'Уже є' : '$' + p}</span></button>`;
   $('box').innerHTML = `<h2>Раунд ${G.round}. Закупівля</h2><p>Рахунок ${G.sMe}:${G.sBot}, до ${WIN} перемог. У тебе <b>$${G.money}</b>.</p>
     <div class="shop">${item('calc', 'Калькулятор-47', GUNS.calc.price, m.gun === 'calc')}${item('ruler', 'Лінійка-снайперка', GUNS.ruler.price, m.gun === 'ruler')}${item('armor', 'Рюкзак-броня', 650, m.armor >= 100)}</div>
@@ -279,8 +282,14 @@ $('box').onclick = e => {
   else if (b.dataset.lvl) { G.level = b.dataset.lvl; shop(); }
   else if ('go' in b.dataset) { $('panel').hidden = true; G.phase = 'play'; msg('Раунд ' + G.round, 'Знайди бота Знаменника!', 2); snd('beep'); grab(); }
   else if ('resume' in b.dataset) { $('panel').hidden = true; G.paused = false; grab(); }
-  else if ('again' in b.dataset) { G.phase = 'off'; leaveFull(); startQuiz(); }
+  else if ('again' in b.dataset) { G.phase = 'off'; forget(); leaveFull(); startQuiz(); }
 };
+// the match is kept in the browser: a closed tab can go on from the same round
+const SAVE = 'kontr-drib';
+function save(round, gun, armor) { try { localStorage.setItem(SAVE, JSON.stringify({ round, gun, armor, sMe: G.sMe, sBot: G.sBot, money: G.money, level: G.level })); } catch (e) {} }
+function forget() { try { localStorage.removeItem(SAVE); } catch (e) {} $('resume').hidden = true; }
+function saved() { try { const d = JSON.parse(localStorage.getItem(SAVE)); return d && GUNS[d.gun] && LEVELS[d.level] && d.sMe < WIN && d.sBot < WIN && d.round >= 0 && d.money >= 0 ? d : null; } catch (e) { return null; } }
+function offerResume() { const d = saved(); $('resume').hidden = !d; if (d) $('resumeBtn').textContent = `Продовжити бій ${d.sMe}:${d.sBot}`; }
 // Ctrl+W must not close the tab in a fight: only a full-screen page may take the key over (Chrome, Edge); elsewhere beforeunload asks first
 const LOCKED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyC', 'KeyT', 'KeyN'];
 let grabT = 0;
@@ -297,6 +306,7 @@ const release = () => { for (const k in keys) keys[k] = false; if (document.poin
 function pause() { if (G.phase !== 'play' || G.paused) return; G.paused = true; release(); $('panel').hidden = false; $('box').innerHTML = '<h2>Пауза</h2><button class="btn" data-resume>Грати далі</button><button class="btn" data-again>Вийти до прикладів</button>'; }
 function endRound(won, why) {
   if (G.phase !== 'play') return; G.phase = 'end'; G.timer = 3.2; won ? G.sMe++ : G.sBot++; G.money = Math.min(16000, G.money + (won ? 3000 : 1900));
+  if (G.sMe >= WIN || G.sBot >= WIN) forget(); else save(G.round, G.me.hp > 0 ? G.me.gun : 'chalk', G.me.hp > 0 ? G.me.armor : 0);
   msg(won ? 'Раунд твій!' : 'Раунд за ботом', why, 3); snd(won ? 'win' : 'lose');
 }
 function finish() {
@@ -464,6 +474,7 @@ addEventListener('mouseup', e => { if (e.button === 0) keys.fire = false; });
 addEventListener('mousemove', e => { if (playing() && !touch.on && (document.pointerLockElement === cv || e.target === cv)) look(e.movementX, e.movementY, .0024); });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement || !playing()) return; if (performance.now() - grabT < 1200) setTimeout(() => { if (playing() && !document.pointerLockElement) lockMouse(); }, 300); else pause(); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playing() && !touch.on) pause(); });   // outside full screen Ctrl+W would close the tab
 addEventListener('blur', () => { if (playing()) pause(); });
 $('game').addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || !playing() || e.target.closest('button')) return; if (!touch.on) { touch.on = true; $('touch').hidden = false; } if (e.clientX < innerWidth * .4) touch.id = e.pointerId, touch.x = e.clientX, touch.y = e.clientY; else drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
 addEventListener('pointermove', e => { if (e.pointerId === touch.id) { touch.mx = clamp((e.clientX - touch.x) / 45, -1, 1); touch.my = clamp((e.clientY - touch.y) / 45, -1, 1); $('knob').style.transform = `translate(${touch.mx * 34}px,${touch.my * 34}px)`; } else if (drag && e.pointerId === drag.id) { look(e.clientX - drag.x, e.clientY - drag.y, .006); drag.x = e.clientX; drag.y = e.clientY; } });
@@ -471,7 +482,8 @@ const lift = e => { if (e.pointerId === touch.id) { touch.id = null; touch.mx = 
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 for (const [id, dn, up] of [['bFire', () => keys.fire = true, () => keys.fire = false], ['bJump', () => keys.Space = true, () => keys.Space = false], ['bRel', () => reload(G.me)], ['bZoom', zoom]]) { $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (playing()) dn(); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(n, () => up && up()); }
 
-ask(); requestAnimationFrame(loop);
+$('resumeBtn').onclick = () => { const d = saved(); if (d) enterGame(d); };
+ask(); offerResume(); requestAnimationFrame(loop);
 </script>
 </body>
 </html>
