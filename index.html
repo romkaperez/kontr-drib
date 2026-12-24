@@ -271,7 +271,7 @@ function shop() {
     <div class="shop">${item('calc', 'Калькулятор-47', GUNS.calc.price, m.gun === 'calc')}${item('ruler', 'Лінійка-снайперка', GUNS.ruler.price, m.gun === 'ruler')}${item('armor', 'Рюкзак-броня', 650, m.armor >= 100)}</div>
     ${G.round === 1 ? `<p>Складність бота:</p><p>${Object.entries(LEVELS).map(([k, l]) => `<button class="btn" data-lvl="${k}" aria-pressed="${k === G.level}">${l.n}</button>`).join('')}</p>` : ''}
     <button class="btn" data-go>Почати раунд</button>
-    <p class="keys">${touch.on ? 'Лівий джойстик: рух. Веди пальцем праворуч: огляд.' : 'WASD: рух. Миша або стрілки ←→: огляд. Ліва кнопка або F: вогонь. Права: приціл. R: заряд. Пробіл: стрибок. C: присісти. Esc: пауза.'}</p>`;
+    <p class="keys">${touch.on ? 'Лівий джойстик: рух. Веди пальцем праворуч: огляд.' : 'WASD: рух. Миша або стрілки ←→: огляд. Ліва кнопка або F: вогонь. Права: приціл. R: заряд. Пробіл: стрибок. C або Ctrl: присісти. Esc: пауза.'}</p>`;
 }
 $('box').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -279,9 +279,20 @@ $('box').onclick = e => {
   else if (b.dataset.lvl) { G.level = b.dataset.lvl; shop(); }
   else if ('go' in b.dataset) { $('panel').hidden = true; G.phase = 'play'; msg('Раунд ' + G.round, 'Знайди бота Знаменника!', 2); snd('beep'); grab(); }
   else if ('resume' in b.dataset) { $('panel').hidden = true; G.paused = false; grab(); }
-  else if ('again' in b.dataset) { G.phase = 'off'; startQuiz(); }
+  else if ('again' in b.dataset) { G.phase = 'off'; leaveFull(); startQuiz(); }
 };
-const grab = () => { if (!touch.on) try { const p = $('cv').requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+// Ctrl+W must not close the tab in a fight: only a full-screen page may take the key over (Chrome, Edge); elsewhere beforeunload asks first
+const LOCKED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyC', 'KeyT', 'KeyN'];
+let grabT = 0;
+const quiet = p => { if (p && p.catch) p.catch(() => {}); return p; };
+function lockMouse() { try { quiet($('cv').requestPointerLock()); } catch (e) {} }
+function grab() {
+  if (touch.on) return; grabT = performance.now(); lockMouse();
+  try { if (!document.fullscreenElement) quiet($('game').requestFullscreen()); } catch (e) {}
+  try { quiet(navigator.keyboard && navigator.keyboard.lock(LOCKED)); } catch (e) {}
+}
+function leaveFull() { try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); if (document.fullscreenElement) quiet(document.exitFullscreen()); } catch (e) {} }
+addEventListener('beforeunload', e => { if (G.phase === 'play' || G.phase === 'buy' || G.phase === 'end') { e.preventDefault(); e.returnValue = ''; } });
 const release = () => { for (const k in keys) keys[k] = false; if (document.pointerLockElement) document.exitPointerLock(); };
 function pause() { if (G.phase !== 'play' || G.paused) return; G.paused = true; release(); $('panel').hidden = false; $('box').innerHTML = '<h2>Пауза</h2><button class="btn" data-resume>Грати далі</button><button class="btn" data-again>Вийти до прикладів</button>'; }
 function endRound(won, why) {
@@ -289,7 +300,7 @@ function endRound(won, why) {
   msg(won ? 'Раунд твій!' : 'Раунд за ботом', why, 3); snd(won ? 'win' : 'lose');
 }
 function finish() {
-  G.phase = 'over'; release(); $('panel').hidden = false; const w = G.sMe > G.sBot;
+  G.phase = 'over'; release(); leaveFull(); $('panel').hidden = false; const w = G.sMe > G.sBot;
   $('box').innerHTML = `<h2>${w ? 'Перемога!' : 'Бот переміг'}</h2><p>Рахунок ${G.sMe}:${G.sBot}. ${w ? 'Знаменник скорочено.' : 'На нуль ділити не можна, а на бота можна спробувати ще раз.'}</p><button class="btn" data-again>Нові 5 прикладів</button>`;
 }
 
@@ -359,7 +370,7 @@ function playerMove(dt) {
   const m = G.me; m.cool -= dt; m.flash -= dt; m.kick = Math.max(0, m.kick - dt * 42); if (m.rel > 0) { m.rel -= dt; if (m.rel <= 0) m.ammo = GUNS[m.gun].mag; }
   if (keys.ArrowLeft) m.a -= 2.2 * dt; if (keys.ArrowRight) m.a += 2.2 * dt; if (keys.ArrowUp) m.pitch = clamp(m.pitch + 200 * dt, -150, 150); if (keys.ArrowDown) m.pitch = clamp(m.pitch - 200 * dt, -150, 150);
   let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - touch.my, s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touch.mx; const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; }
-  m.crouch = !!keys.KeyC; m.moving = Math.min(1, l); const v = (m.crouch ? 1.5 : m.zoom ? 1.7 : 3) * dt, c = Math.cos(m.a), n = Math.sin(m.a);
+  m.crouch = !!(keys.KeyC || keys.ControlLeft); m.moving = Math.min(1, l); const v = (m.crouch ? 1.5 : m.zoom ? 1.7 : 3) * dt, c = Math.cos(m.a), n = Math.sin(m.a);
   if (l > .05) { move(m, (c * f - n * s) * v, (n * f + c * s) * v); m.bob += v; m.step = (m.step || 0) + v; if (m.step > .95) { m.step = 0; if (!m.crouch) snd('step'); } }
   if (keys.Space && m.z === 0) m.vz = 1.35; if (m.vz || m.z > 0) { m.vz -= 4.8 * dt; m.z += m.vz * dt; if (m.z <= 0) { m.z = 0; m.vz = 0; } }
   if (keys.fire) { fire(); if (!GUNS[m.gun].auto) keys.fire = false; }
@@ -443,7 +454,7 @@ function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.05, (t - la
 
 // ==================== INPUT ====================
 const playing = () => G.phase === 'play' && !G.paused;
-addEventListener('keydown', e => { if ($('game').hidden) return; if (e.code === 'Escape') { if (playing()) pause(); return; } if (!playing()) return; if (/^(Arrow|Space|Key[WASDCRF])/.test(e.code) && !e.ctrlKey && !e.metaKey) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyR') reload(G.me); else if (e.code === 'KeyF') keys.fire = true; else keys[e.code] = true; });
+addEventListener('keydown', e => { if ($('game').hidden) return; if (e.code === 'Escape') { if (playing()) pause(); return; } if (!playing()) return; if (/^(Arrow|Space|Control|Key[WASDCRFTN])/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyR') reload(G.me); else if (e.code === 'KeyF') keys.fire = true; else keys[e.code] = true; });
 addEventListener('keyup', e => { if (e.code === 'KeyF') keys.fire = false; else keys[e.code] = false; });
 let drag = null;
 const look = (dx, dy, k) => { const m = G.me, z = m.zoom ? .3 : 1; m.a += dx * k * z; m.pitch = clamp(m.pitch - dy * k * 300 * z, -150, 150); };
@@ -452,7 +463,7 @@ cv.addEventListener('mousedown', e => { if (!playing() || touch.on) return; if (
 addEventListener('mouseup', e => { if (e.button === 0) keys.fire = false; });
 addEventListener('mousemove', e => { if (playing() && !touch.on && (document.pointerLockElement === cv || e.target === cv)) look(e.movementX, e.movementY, .0024); });
 cv.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing()) pause(); });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement || !playing()) return; if (performance.now() - grabT < 1200) setTimeout(() => { if (playing() && !document.pointerLockElement) lockMouse(); }, 300); else pause(); });
 addEventListener('blur', () => { if (playing()) pause(); });
 $('game').addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || !playing() || e.target.closest('button')) return; if (!touch.on) { touch.on = true; $('touch').hidden = false; } if (e.clientX < innerWidth * .4) touch.id = e.pointerId, touch.x = e.clientX, touch.y = e.clientY; else drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
 addEventListener('pointermove', e => { if (e.pointerId === touch.id) { touch.mx = clamp((e.clientX - touch.x) / 45, -1, 1); touch.my = clamp((e.clientY - touch.y) / 45, -1, 1); $('knob').style.transform = `translate(${touch.mx * 34}px,${touch.my * 34}px)`; } else if (drag && e.pointerId === drag.id) { look(e.clientX - drag.x, e.clientY - drag.y, .006); drag.x = e.clientX; drag.y = e.clientY; } });
