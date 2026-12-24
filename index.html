@@ -250,9 +250,9 @@ const GUNS = {
 // react: s before the first shot; acc: hit chance; fov: half view angle; hear: how far steps are heard; keep: how slowly it forgets you; smart: hides to reload
 const LEVELS = {
   easy: { n: 'Легкий', react: .55, acc: .4, dmg: .8, head: .08, run: 2, strafe: 1.4, fov: 1.05, hear: 4, keep: 1.6, smart: false, pool: ['chalk', 'stapler'], armor: 0 },
-  mid: { n: 'Середній', react: .4, acc: .47, dmg: .9, head: .1, run: 2.15, strafe: 1.55, fov: 1.2, hear: 7, keep: .9, smart: true, pool: ['stapler', 'sharp', 'calc'], armor: 50 },
-  hard: { n: 'Важкий', react: .28, acc: .55, dmg: 1, head: .15, run: 2.3, strafe: 1.8, fov: 1.35, hear: 10, keep: .5, smart: true, pool: ['calc', 'prot', 'sharp'], armor: 100 },
-  pro: { n: 'Неможливий', react: .17, acc: .7, dmg: 1.1, head: .22, run: 2.4, strafe: 2, fov: 1.5, hear: 14, keep: .3, smart: true, pool: ['calc', 'prot', 'ruler'], armor: 100 },
+  mid: { n: 'Середній', react: .4, acc: .47, dmg: .9, head: .1, run: 2.15, strafe: 1.55, fov: 1.2, hear: 5, keep: .9, smart: true, pool: ['stapler', 'sharp', 'calc'], armor: 50 },
+  hard: { n: 'Важкий', react: .28, acc: .55, dmg: 1, head: .15, run: 2.3, strafe: 1.8, fov: 1.35, hear: 7, keep: .5, smart: true, pool: ['calc', 'prot', 'sharp'], armor: 100 },
+  pro: { n: 'Неможливий', react: .17, acc: .7, dmg: 1.1, head: .22, run: 2.4, strafe: 2, fov: 1.5, hear: 9, keep: .3, smart: true, pool: ['calc', 'prot', 'ruler'], armor: 100 },
 };
 const WIN = 5, ROUND = 90, EYE = .6, RUN = 2.35, FUSE = 40, PLANT = 3, DEFUSE = 5;
 const G = { phase: 'off', me: null, bot: null, round: 0, sMe: 0, sBot: 0, money: 0, time: 0, level: 'mid', timer: 0, puffs: [], nades: [], side: 0, bomb: null, work: 0, sens: 1, paused: false };
@@ -377,7 +377,7 @@ function fire() {
     else puff(m.x + dx * (wall - .04), m.y + dy * (wall - .04), clamp(h + t * wall, 0, 1.7), 0xffd8e8f0, g.pellets ? 2 : 7);
   }
   m.kick = Math.min(38, m.kick + g.kick);
-  if (dmg) { hurt(b, dmg); snd('hit'); b.seen = { x: m.x, y: m.y }; b.path = []; b.see = Math.max(b.see, .1); if (b.hp <= 0) killBot(g.name + (headshot ? ', у голову' : ''), headshot ? 'Влучання просто в чисельник!' : ''); }
+  if (dmg) { hurt(b, dmg); snd('hit'); b.seen = guess(1.5); b.path = []; b.see = Math.max(b.see, .1); if (b.hp <= 0) killBot(g.name + (headshot ? ', у голову' : ''), headshot ? 'Влучання просто в чисельник!' : ''); }
   if (m.ammo === 0) reload(m);
 }
 function toss() {
@@ -394,7 +394,7 @@ function boom(x, y, rad, power, name, color) {
   snd('big', 1.6); for (let i = 0; i < 90; i++) { const a = Math.random() * 7, v = Math.random() * rad; G.puffs.push({ x, y, z: .2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: Math.random() * 2.6, t: .5 + Math.random() * .5, c: i % 3 ? color : 0xffffffff, s: 3 }); }
   const src = { x, y }, b = G.bot, m = G.me, hit = o => { const d = Math.hypot(o.x - x, o.y - y); return d < rad && sees(src, o) ? power * (1 - d / rad * .8) : 0; };
   const db = b.hp > 0 ? hit(b) : 0, dm = m.hp > 0 ? hit(m) : 0;
-  if (dm) { hurt(m, dm); flashHurt(); } if (db) { hurt(b, db); b.see = Math.max(b.see, .1); b.seen = { x: m.x, y: m.y }; }
+  if (dm) { hurt(m, dm); flashHurt(); } if (db) { hurt(b, db); b.seen = guess(5); }
   if (m.hp <= 0 && dm) { feed(`${name}: ти підірвався`); endRound(false, 'Це була твоя клякса'); } else if (b.hp <= 0 && db) killBot(name);
 }
 const flashHurt = () => { $('hurt').style.opacity = .55; setTimeout(() => $('hurt').style.opacity = 0, 90); };
@@ -433,6 +433,10 @@ function route(o, tx, ty) {
   if (prev[e] < 0) return []; const p = []; for (let c = e; c !== s; c = prev[c]) p.push({ x: c % MW + .5, y: (c / MW | 0) + .5 }); return p.reverse();
 }
 function arm() { const L = LEVELS[G.level], b = G.bot; b.gun = L.pool[rnd(0, L.pool.length - 1)]; b.ammo = GUNS[b.gun].mag; b.armor = L.armor; }
+function guess(err) {    // a noise gives the bot only a rough place, never the exact one
+  const m = G.me; for (let i = 0; i < 30; i++) { const x = m.x + (Math.random() * 2 - 1) * err, y = m.y + (Math.random() * 2 - 1) * err; if (x > 1 && y > 1 && x < MW - 1 && y < MH - 1 && !map[at(x, y)]) return { x, y }; } return randomCell();
+}
+function patrol() { let c, i = 0; const z = Math.random() < .65 ? rnd(1, 2) : 0; do c = randomCell(); while (z && zone[at(c.x, c.y)] !== z && ++i < 2000); return c; }     // it checks the sites and wanders, knowing nothing about the player
 function cover() {       // the closest of some nearby cells the player cannot see
   const b = G.bot, m = G.me; let best = [];
   for (let i = 0; i < 40; i++) { const x = (b.x | 0) + rnd(-6, 6), y = (b.y | 0) + rnd(-6, 6); if (x < 1 || y < 1 || x > MW - 2 || y > MH - 2 || map[at(x, y)] || sees({ x: x + .5, y: y + .5 }, m)) continue; const p = route(b, x, y); if (p.length && (!best.length || p.length < best.length)) best = p; }
@@ -450,7 +454,7 @@ function botThink(dt) {
   if (b.rel > 0) { b.rel -= dt; if (b.rel <= 0) b.ammo = GUNS[b.gun].mag; }
   const d = Math.hypot(m.x - b.x, m.y - b.y), toMe = Math.atan2(m.y - b.y, m.x - b.x); let da = Math.abs((toMe - b.a) % (2 * Math.PI)); if (da > Math.PI) da = 2 * Math.PI - da;
   if (m.hp > 0 && sees(b, m) && (da < L.fov || b.see > 0)) {
-    b.see += dt; b.seen = { x: m.x, y: m.y }; b.work = 0; b.toBomb = false; const left = turn(b, toMe, 7 * dt);
+    b.see = Math.min(b.see + dt, L.react + .4); b.seen = { x: m.x, y: m.y }; b.work = 0; b.toBomb = false; const left = turn(b, toMe, 7 * dt);
     if (b.rel > 0 && L.smart) { if (!b.hide) { b.hide = true; b.path = cover(); } if (follow(b, dt, L.run, false)) return; }
     else { b.hide = false; b.path = []; }
     b.strafeT -= dt; if (b.strafeT <= 0) { b.strafeT = .4 + Math.random() * .8; b.strafe = L.smart ? (Math.random() < .5 ? -1 : 1) : rnd(-1, 1); }
@@ -464,15 +468,15 @@ function botThink(dt) {
     return;
   }
   b.see = Math.max(0, b.see - dt * L.keep); b.think -= dt; if (L.smart && b.see === 0 && b.ammo < GUNS[b.gun].mag / 2) reload(b);
-  if (b.rel > 0 && b.hide) { follow(b, dt, L.run, false); turn(b, toMe, 5 * dt); return; } b.hide = false;
-  const loud = m.flash > 0 ? 30 : m.moving > .3 && !m.crouch ? L.hear : 0;      // it hears shots everywhere and steps nearby
+  if (b.rel > 0 && b.hide) { follow(b, dt, L.run, false); if (b.seen) turn(b, Math.atan2(b.seen.y - b.y, b.seen.x - b.x), 5 * dt); return; } b.hide = false;
+  const loud = m.flash > 0 ? 30 : m.moving > .3 && !m.crouch ? L.hear : 0;      // it hears shots everywhere and steps nearby, both only roughly
   if (botGoal(b, dt)) return; if (G.phase !== 'play') return;
   const busy = G.bomb ? G.side === 0 : G.side === 1 && d > 7;       // it does not leave the bomb job for a far noise
-  if (!busy && m.hp > 0 && d < loud && (b.ear = (b.ear || 0) - dt) <= 0) { b.ear = .8; b.path = route(b, m.x, m.y); b.think = 4; if (d < 5) turn(b, toMe, 6 * dt); }
+  if (!busy && m.hp > 0 && d < loud && (b.ear = (b.ear || 0) - dt) <= 0) { b.ear = 1.6; const n = guess(m.flash > 0 ? 1.5 + d * .25 : 1 + d * .3); b.path = route(b, n.x, n.y); b.think = 4; }
   if (busy) b.seen = null; else if (!b.path.length || b.think <= 0) {
     if (b.seen) { b.path = route(b, b.seen.x, b.seen.y); b.seen = null; b.think = 6; }
-    else if (!b.path.length) { const c = G.time < ROUND * .55 || Math.random() < .45 ? m : randomCell(); b.path = route(b, c.x, c.y); b.think = 5; }
-    else { b.think = 3; if (G.time < ROUND * .55) b.path = route(b, m.x, m.y); }
+    else if (!b.path.length) { const c = patrol(); b.path = route(b, c.x, c.y); b.think = 5; }
+    else b.think = 3;
   }
   follow(b, dt, L.run, true);
 }
